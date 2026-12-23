@@ -1,0 +1,27 @@
+void initMenu(FoodItem *menu, int *menuSize) {
+    FoodItem defaults[] = {
+        {101, "Masala Dosa",      80.0f,  50},
+        {102, "Idli Sambar",      50.0f,  60},
+        {103, "Paneer Butter",   180.0f,  30},
+        {104, "Veg Biryani",     150.0f,  40},
+        {105, "Chicken Biryani", 220.0f,  35},
+        {106, "Filter Coffee",    30.0f, 100}
+    };
+
+    *menuSize = 6;
+    for (register int i = 0; i < *menuSize; i++) {
+        menu[i] = defaults[i];
+    }
+}
+
+void displayMenu(const FoodItem *menu, int menuSize) {
+    printf("\n------------------ FOOD MENU ------------------\n");
+    printf("%-5s %-22s %-10s %-10s\n", "ID", "Item Name", "Price(Rs)", "Stock");
+    printf("-----------------------------------------------\n");
+
+    for (register int i = 0; i < menuSize; i++) {
+        printf("%-5d %-22s %-10.2f %-10d\n",
+               menu[i].id, menu[i].name, menu[i].price, menu[i].availableQty);
+    }
+    printf("-----------------------------------------------\n");
+}
