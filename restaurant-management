@@ -1,0 +1,358 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_MENU_ITEMS 10
+#define MAX_ORDERS 100
+#define MAX_ITEMS_PER_ORDER 10
+
+
+const char RESTAURANT_NAME[50] = "Spice Garden Restaurant";
+const float TAX_RATE = 0.05f;          
+const float DISCOUNT_THRESHOLD = 500.0f;
+const float DISCOUNT_RATE = 0.10f;     
+
+extern const char RESTAURANT_NAME[50];
+extern const float TAX_RATE;
+extern const float DISCOUNT_THRESHOLD;
+extern const float DISCOUNT_RATE;
+
+typedef struct {
+    int id;
+    char name[40];
+    float price;
+    int availableQty;
+} FoodItem;
+
+typedef struct {
+    char name[50];
+    char phone[15];
+} Customer;
+
+typedef union {
+    float cashReceived;
+    char cardLast4[5];
+    char upiRef[30];
+} PaymentInfo;
+
+typedef struct {
+    int itemId;
+    char itemName[40];
+    int qty;
+    float unitPrice;
+} OrderItem;
+
+typedef struct {
+    int orderId;
+    Customer customer;
+    OrderItem items[MAX_ITEMS_PER_ORDER];
+    int itemCount;
+    float subtotal;
+    float discount;
+    float tax;
+    float finalTotal;
+    int paymentMethod;     // 1 = Cash, 2 = Card, 3 = UPI
+    PaymentInfo payment;
+} Order;
+
+void initMenu(FoodItem *menu, int *menuSize);
+void saveMenuToFile(FoodItem *menu, int menuSize);
+void displayMenu(const FoodItem *menu, int menuSize);
+void placeOrder(FoodItem *menu, int menuSize, Order *orders, int *totalOrders);
+void calculateBill(Order *order);
+void saveOrderAndBillToFile(const Order *order);
+void generateSalesReport(const Order *orders, int totalOrders);
+
+int main() {
+    FoodItem menu[MAX_MENU_ITEMS];
+    Order orders[MAX_ORDERS];
+    int menuSize = 0;
+    int totalOrders = 0;
+    int choice;
+
+    initMenu(menu, &menuSize);
+    saveMenuToFile(menu, menuSize);
+
+    do {
+        printf("\n========================================\n");
+        printf("   %s\n", RESTAURANT_NAME);
+        printf("========================================\n");
+        printf("1. Display Menu\n");
+        printf("2. Place New Order\n");
+        printf("3. Generate Daily Sales Report\n");
+        printf("4. Exit\n");
+        printf("Enter your choice: ");
+        scanf("%d", &choice);
+
+        switch (choice) {
+            case 1:
+                displayMenu(menu, menuSize);
+                break;
+            case 2:
+                placeOrder(menu, menuSize, orders, &totalOrders);
+                break;
+            case 3:
+                generateSalesReport(orders, totalOrders);
+                break;
+            case 4:
+                printf("\nThank you for using %s System!\n", RESTAURANT_NAME);
+                break;
+            default:
+                printf("\nInvalid choice! Please try again.\n");
+        }
+    } while (choice != 4);
+
+    return 0;
+}
+
+void initMenu(FoodItem *menu, int *menuSize) {
+    FoodItem defaults[] = {
+        {101, "Masala Dosa",      80.0f,  50},
+        {102, "Idli Sambar",      50.0f,  60},
+        {103, "Paneer Butter",   180.0f,  30},
+        {104, "Veg Biryani",     150.0f,  40},
+        {105, "Chicken Biryani", 220.0f,  35},
+        {106, "Filter Coffee",    30.0f, 100}
+    };
+
+    *menuSize = 6;
+    for (register int i = 0; i < *menuSize; i++) {   // register storage class
+        menu[i] = defaults[i];
+    }
+}
+
+void saveMenuToFile(FoodItem *menu, int menuSize) {
+    FILE *fp = fopen("menu.txt", "w");
+    if (fp == NULL) {
+        printf("Error opening menu.txt!\n");
+        return;
+    }
+
+    fprintf(fp, "ID\tName\t\t\tPrice\tAvailable\n");
+    fprintf(fp, "-------------------------------------------------\n");
+    for (register int i = 0; i < menuSize; i++) {
+        fprintf(fp, "%d\t%-20s\t%.2f\t%d\n",
+                menu[i].id, menu[i].name, menu[i].price, menu[i].availableQty);
+    }
+    fclose(fp);
+}
+
+void displayMenu(const FoodItem *menu, int menuSize) {
+    printf("\n------------------ FOOD MENU ------------------\n");
+    printf("%-5s %-22s %-10s %-10s\n", "ID", "Item Name", "Price(Rs)", "Stock");
+    printf("-----------------------------------------------\n");
+
+    for (register int i = 0; i < menuSize; i++) {
+        printf("%-5d %-22s %-10.2f %-10d\n",
+               menu[i].id, menu[i].name, menu[i].price, menu[i].availableQty);
+    }
+    printf("-----------------------------------------------\n");
+}
+
+void placeOrder(FoodItem *menu, int menuSize, Order *orders, int *totalOrders) {
+    static int orderCounter = 0;
+
+    if (*totalOrders >= MAX_ORDERS) {
+        printf("\nOrder limit reached for the day!\n");
+        return;
+    }
+
+    Order *currentOrder = &orders[*totalOrders];
+    orderCounter++;
+    currentOrder->orderId = orderCounter;
+    currentOrder->itemCount = 0;
+
+    printf("\n--- New Order (ID: #%d) ---\n", currentOrder->orderId);
+    printf("Enter Customer Name: ");
+    scanf(" %[^\n]", currentOrder->customer.name);
+    printf("Enter Phone Number: ");
+    scanf(" %[^\n]", currentOrder->customer.phone);
+
+    char addMore = 'y';
+    while ((addMore == 'y' || addMore == 'Y') &&
+           currentOrder->itemCount < MAX_ITEMS_PER_ORDER) {
+        int id, qty, found = 0;
+        displayMenu(menu, menuSize);
+
+        printf("Enter Food ID to order: ");
+        scanf("%d", &id);
+
+        for (register int i = 0; i < menuSize; i++) {
+            if (menu[i].id == id) {
+                found = 1;
+                printf("Enter Quantity for %s: ", menu[i].name);
+                scanf("%d", &qty);
+
+                if (qty <= 0 || qty > menu[i].availableQty) {
+                    printf("Invalid quantity or insufficient stock (Available: %d).\n",
+                           menu[i].availableQty);
+                } else {
+                    OrderItem *oi = &currentOrder->items[currentOrder->itemCount];
+                    oi->itemId = menu[i].id;
+                    strcpy(oi->itemName, menu[i].name);
+                    oi->qty = qty;
+                    oi->unitPrice = menu[i].price;
+
+                    menu[i].availableQty -= qty;  // Update stock
+                    currentOrder->itemCount++;
+                    printf("Added %d x %s to order.\n", qty, menu[i].name);
+                }
+                break;
+            }
+        }
+
+        if (!found) {
+            printf("Food ID not found!\n");
+        }
+
+        printf("Add another item? (y/n): ");
+        scanf(" %c", &addMore);
+    }
+
+    if (currentOrder->itemCount == 0) {
+        printf("\nNo items added. Order cancelled.\n");
+        orderCounter--;
+        return;
+    }
+
+    calculateBill(currentOrder);
+
+    
+    printf("\nTotal Payable: Rs. %.2f\n", currentOrder->finalTotal);
+    printf("Select Payment Method:\n1. Cash\n2. Card\n3. UPI\nChoice: ");
+    scanf("%d", &currentOrder->paymentMethod);
+
+    switch (currentOrder->paymentMethod) {
+        case 1:
+            printf("Enter Cash Received (Rs): ");
+            scanf("%f", &currentOrder->payment.cashReceived);
+            if (currentOrder->payment.cashReceived >= currentOrder->finalTotal) {
+                printf("Change to return: Rs. %.2f\n",
+                       currentOrder->payment.cashReceived - currentOrder->finalTotal);
+            }
+            break;
+        case 2:
+            printf("Enter Last 4 digits of Card: ");
+            scanf("%4s", currentOrder->payment.cardLast4);
+            break;
+        case 3:
+            printf("Enter UPI Transaction Reference ID: ");
+            scanf("%29s", currentOrder->payment.upiRef);
+            break;
+        default:
+            printf("Invalid choice! Defaulting to Cash.\n");
+            currentOrder->paymentMethod = 1;
+            currentOrder->payment.cashReceived = currentOrder->finalTotal;
+    }
+
+   
+    saveOrderAndBillToFile(currentOrder);
+    saveMenuToFile(menu, menuSize); // Update stock in menu.txt
+
+    (*totalOrders)++;
+    printf("\nOrder #%d placed successfully! Bill saved to bills.txt.\n",
+           currentOrder->orderId);
+}
+
+
+void calculateBill(Order *order) {
+    /* 'auto' storage class for temporary bill calculation variables */
+    auto float sub = 0.0f;
+    auto float disc = 0.0f;
+    auto float gst = 0.0f;
+
+    for (register int i = 0; i < order->itemCount; i++) {
+        sub += order->items[i].qty * order->items[i].unitPrice;
+    }
+
+    if (sub >= DISCOUNT_THRESHOLD) {
+        disc = sub * DISCOUNT_RATE;
+    }
+
+    gst = (sub - disc) * TAX_RATE;
+
+    order->subtotal = sub;
+    order->discount = disc;
+    order->tax = gst;
+    order->finalTotal = (sub - disc) + gst;
+
+   
+    printf("\n================ BILL RECEIPT ================\n");
+    printf("Order ID : #%d\n", order->orderId);
+    printf("Customer : %s (%s)\n", order->customer.name, order->customer.phone);
+    printf("----------------------------------------------\n");
+    printf("%-20s %-6s %-10s %-10s\n", "Item", "Qty", "Price", "Total");
+    for (register int i = 0; i < order->itemCount; i++) {
+        printf("%-20s %-6d %-10.2f %-10.2f\n",
+               order->items[i].itemName,
+               order->items[i].qty,
+               order->items[i].unitPrice,
+               order->items[i].qty * order->items[i].unitPrice);
+    }
+    printf("----------------------------------------------\n");
+    printf("Subtotal  : Rs. %.2f\n", order->subtotal);
+    printf("Discount  : Rs. %.2f\n", order->discount);
+    printf("GST (5%%)  : Rs. %.2f\n", order->tax);
+    printf("NET TOTAL : Rs. %.2f\n", order->finalTotal);
+    printf("==============================================\n");
+}
+
+void saveOrderAndBillToFile(const Order *order) {
+    FILE *orderFp = fopen("orders.txt", "a");
+    FILE *billFp = fopen("bills.txt", "a");
+
+    if (orderFp != NULL) {
+        fprintf(orderFp, "Order #%d | Customer: %s | Phone: %s | Items: %d | Total: %.2f\n",
+                order->orderId, order->customer.name, order->customer.phone,
+                order->itemCount, order->finalTotal);
+        fclose(orderFp);
+    }
+
+    if (billFp != NULL) {
+        fprintf(billFp, "===== Order #%d | %s =====\n", order->orderId, order->customer.name);
+        fprintf(billFp, "Subtotal: %.2f | Discount: %.2f | Tax: %.2f | Net: %.2f\n",
+                order->subtotal, order->discount, order->tax, order->finalTotal);
+
+        if (order->paymentMethod == 1)
+            fprintf(billFp, "Payment: Cash (Received: %.2f)\n\n", order->payment.cashReceived);
+        else if (order->paymentMethod == 2)
+            fprintf(billFp, "Payment: Card (XXXX-%s)\n\n", order->payment.cardLast4);
+        else
+            fprintf(billFp, "Payment: UPI (Ref: %s)\n\n", order->payment.upiRef);
+
+        fclose(billFp);
+    }
+}
+
+
+void generateSalesReport(const Order *orders, int totalOrders) {
+    if (totalOrders == 0) {
+        printf("\nNo orders placed yet today.\n");
+        return;
+    }
+
+    auto float totalRevenue = 0.0f;
+    auto float totalDiscounts = 0.0f;
+    auto float totalTax = 0.0f;
+
+    printf("\n============== DAILY SALES REPORT ==============\n");
+    printf("%-8s %-20s %-10s %-10s\n", "OrderID", "Customer", "Items", "Total(Rs)");
+    printf("------------------------------------------------\n");
+
+    for (register int i = 0; i < totalOrders; i++) {
+        printf("#%-7d %-20s %-10d %-10.2f\n",
+               orders[i].orderId, orders[i].customer.name,
+               orders[i].itemCount, orders[i].finalTotal);
+
+        totalRevenue += orders[i].finalTotal;
+        totalDiscounts += orders[i].discount;
+        totalTax += orders[i].tax;
+    }
+
+    printf("------------------------------------------------\n");
+    printf("Total Orders    : %d\n", totalOrders);
+    printf("Total Discounts : Rs. %.2f\n", totalDiscounts);
+    printf("Total GST       : Rs. %.2f\n", totalTax);
+    printf("Total Revenue   : Rs. %.2f\n", totalRevenue);
+    printf("================================================\n");
+}
